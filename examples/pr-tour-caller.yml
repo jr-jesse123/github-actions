@@ -1,0 +1,40 @@
+# Copie este arquivo para .github/workflows/pr-tour.yml no repositório que
+# deve receber o tour de PR. Único pré-requisito: o repositório
+# jr-jesse123/github-actions precisa estar com "Accessible from repositories
+# owned by the user" habilitado (Settings → Actions → General → Access).
+
+name: PR Tour
+
+on:
+  pull_request:
+    # Gera o tour quando o PR é aberto ou sai de rascunho. Adicione
+    # "synchronize" para regerar a cada push — atenção ao consumo de
+    # premium requests do Copilot.
+    types: [opened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+  copilot-requests: write
+
+# Cancela uma execução antiga se o PR receber um novo evento antes de terminar
+concurrency:
+  group: pr-tour-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  tour:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # Histórico completo: o skill calcula o diff via merge-base com a base
+          fetch-depth: 0
+
+      - uses: jr-jesse123/github-actions/pr-tour@main
+        # Personalizações opcionais:
+        # with:
+        #   language: english
+        #   model: claude-sonnet-4.5
+        #   max-ai-credits: "2"
