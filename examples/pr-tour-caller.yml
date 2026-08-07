@@ -1,6 +1,7 @@
 # Copie este arquivo para .github/workflows/pr-tour.yml no repositório que
-# deve receber o tour de PR. Veja o README para os pré-requisitos (acesso ao
-# workflow reutilizável e secret do toolkit).
+# deve receber o tour de PR. Único pré-requisito: o repositório
+# jr-jesse123/github-actions precisa estar com "Accessible from repositories
+# owned by the user" habilitado (Settings → Actions → General → Access).
 
 name: PR Tour
 
@@ -11,6 +12,11 @@ on:
     # premium requests do Copilot.
     types: [opened, ready_for_review]
 
+permissions:
+  contents: read
+  pull-requests: write
+  copilot-requests: write
+
 # Cancela uma execução antiga se o PR receber um novo evento antes de terminar
 concurrency:
   group: pr-tour-${{ github.event.pull_request.number }}
@@ -18,18 +24,17 @@ concurrency:
 
 jobs:
   tour:
-    uses: jr-jesse123/github-actions/.github/workflows/pr-tour.yml@main
-    permissions:
-      contents: read
-      pull-requests: write
-      copilot-requests: write
-    secrets:
-      # Necessário enquanto jr-jesse123/claude-tookit for privado:
-      # PAT fine-grained com "Contents: read" apenas nesse repositório.
-      toolkit-token: ${{ secrets.PR_TOUR_TOOLKIT_TOKEN }}
-    # Personalizações opcionais:
-    # with:
-    #   language: english
-    #   toolkit-ref: main
-    #   model: claude-sonnet-4.5
-    #   max-ai-credits: "2"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # Histórico completo: o skill calcula o diff via merge-base com a base
+          fetch-depth: 0
+
+      - uses: jr-jesse123/github-actions/pr-tour@main
+        # Personalizações opcionais:
+        # with:
+        #   language: english
+        #   model: claude-sonnet-4.5
+        #   max-ai-credits: "2"
