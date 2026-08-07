@@ -1,0 +1,128 @@
+name: PR Tour (Copilot)
+
+# Reusable workflow: gera um "tour guiado" de leitura do pull request usando o
+# skill pr-tour (jr-jesse123/claude-tookit) executado pelo GitHub Copilot CLI,
+# e publica o resultado como comentário no PR.
+#
+# Chame a partir de um evento pull_request. Veja examples/pr-tour-caller.yml.
+
+on:
+  workflow_call:
+    inputs:
+      toolkit-repo:
+        description: Repositório (owner/repo) que contém o skill pr-tour
+        type: string
+        required: false
+        default: jr-jesse123/claude-tookit
+      toolkit-ref:
+        description: Branch, tag ou SHA do toolkit a usar
+        type: string
+        required: false
+        default: main
+      skill-path:
+        description: Caminho do diretório do skill dentro do toolkit
+        type: string
+        required: false
+        default: plugins/code-review/skills/pr-tour
+      language:
+        description: Idioma em que o tour será escrito
+        type: string
+        required: false
+        default: português do Brasil
+      model:
+        description: Modelo do Copilot CLI (vazio usa o padrão)
+        type: string
+        required: false
+        default: ""
+      max-ai-credits:
+        description: Limite de créditos de IA por execução (vazio = sem limite)
+        type: string
+        required: false
+        default: ""
+    secrets:
+      toolkit-token:
+        description: >-
+          Token com leitura de conteúdo no repositório do toolkit. Necessário
+          enquanto o toolkit for privado; pode ser omitido se ele for público.
+        required: false
+
+jobs:
+  pr-tour:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+      copilot-requests: write
+    steps:
+      - name: Checkout do PR
+        uses: actions/checkout@v5
+        with:
+          # Histórico completo: o skill calcula o diff via merge-base com a base
+          fetch-depth: 0
+
+      - name: Baixar o toolkit com o skill pr-tour
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ inputs.toolkit-repo }}
+          ref: ${{ inputs.toolkit-ref }}
+          token: ${{ secrets.toolkit-token || github.token }}
+          path: .pr-tour-toolkit
+
+      - name: Instalar o skill em .github/skills
+        env:
+          SKILL_PATH: ${{ inputs.skill-path }}
+        run: |
+          mkdir -p .github/skills
+          rm -rf .github/skills/pr-tour
+          cp -r ".pr-tour-toolkit/${SKILL_PATH}" .github/skills/pr-tour
+          rm -rf .pr-tour-toolkit
+
+      - name: Instalar Copilot CLI
+        run: npm install -g @github/copilot
+
+      - name: Gerar o tour
+        env:
+          # GITHUB_TOKEN autentica o Copilot CLI (requer permissão
+          # copilot-requests: write) e GH_TOKEN autentica o gh usado pelo skill
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          TOUR_LANGUAGE: ${{ inputs.language }}
+          MODEL: ${{ inputs.model }}
+          MAX_AI_CREDITS: ${{ inputs.max-ai-credits }}
+        run: |
+          prompt="Use the pr-tour skill (.github/skills/pr-tour/SKILL.md) to build a guided reading tour of pull request #${PR_NUMBER} of this repository (${GITHUB_REPOSITORY}). Get the PR metadata with 'gh pr view ${PR_NUMBER}' and the diff with 'gh pr diff ${PR_NUMBER}'. The tour will be posted as a comment on the pull request, so use GitHub-flavored Markdown and prefer Mermaid diagram types that render reliably on github.com (flowchart, sequenceDiagram, stateDiagram-v2, erDiagram, classDiagram). Write the tour in ${TOUR_LANGUAGE}. Save the finished tour to a file named pr-tour-output.md at the repository root — that file is the only thing you may create or modify. Do not post comments yourself."
+
+          extra_args=()
+          [ -n "$MODEL" ] && extra_args+=(--model "$MODEL")
+          [ -n "$MAX_AI_CREDITS" ] && extra_args+=(--max-ai-credits "$MAX_AI_CREDITS")
+
+          copilot -p "$prompt" \
+            --allow-tool 'shell(git:*)' \
+            --allow-tool 'shell(gh:*)' \
+            --allow-tool 'shell(npx:*)' \
+            --allow-tool 'write(pr-tour-output.md)' \
+            --deny-tool 'shell(git push)' \
+            --no-ask-user \
+            --no-color \
+            --log-level error \
+            "${extra_args[@]}"
+
+      - name: Publicar comentário no PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ ! -s pr-tour-output.md ]; then
+            echo "::error::O Copilot não gerou o arquivo pr-tour-output.md"
+            exit 1
+          fi
+          {
+            cat pr-tour-output.md
+            printf '\n\n<sub>🧭 Tour gerado pelo skill <a href="https://github.com/%s">pr-tour</a> via GitHub Copilot CLI</sub>\n' "${{ inputs.toolkit-repo }}"
+          } > pr-tour-comment.md
+          gh pr comment "$PR_NUMBER" \
+            --edit-last --create-if-none \
+            --body-file pr-tour-comment.md

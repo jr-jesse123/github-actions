@@ -1,0 +1,35 @@
+# Copie este arquivo para .github/workflows/pr-tour.yml no repositório que
+# deve receber o tour de PR. Veja o README para os pré-requisitos (acesso ao
+# workflow reutilizável e secret do toolkit).
+
+name: PR Tour
+
+on:
+  pull_request:
+    # Gera o tour quando o PR é aberto ou sai de rascunho. Adicione
+    # "synchronize" para regerar a cada push — atenção ao consumo de
+    # premium requests do Copilot.
+    types: [opened, ready_for_review]
+
+# Cancela uma execução antiga se o PR receber um novo evento antes de terminar
+concurrency:
+  group: pr-tour-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  tour:
+    uses: jr-jesse123/github-actions/.github/workflows/pr-tour.yml@main
+    permissions:
+      contents: read
+      pull-requests: write
+      copilot-requests: write
+    secrets:
+      # Necessário enquanto jr-jesse123/claude-tookit for privado:
+      # PAT fine-grained com "Contents: read" apenas nesse repositório.
+      toolkit-token: ${{ secrets.PR_TOUR_TOOLKIT_TOKEN }}
+    # Personalizações opcionais:
+    # with:
+    #   language: english
+    #   toolkit-ref: main
+    #   model: claude-sonnet-4.5
+    #   max-ai-credits: "2"
