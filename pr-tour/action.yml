@@ -57,6 +57,10 @@ runs:
       shell: bash
       run: npm install -g @github/copilot
 
+    # O skill valida diagramas com npx @zabaca/mermaid-validate, cujo binário
+    # é compilado para bun (#!/usr/bin/env bun)
+    - uses: oven-sh/setup-bun@v2
+
     - name: Gerar o tour
       shell: bash
       env:
